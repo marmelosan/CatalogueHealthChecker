@@ -44,6 +44,7 @@
     els.scoreCard = document.getElementById('score-card');
     els.scoreValue = document.getElementById('score-value');
     els.scoreLabel = document.getElementById('score-label');
+    els.scoreFootnote = document.getElementById('score-footnote');
     els.printBtn = document.getElementById('print-btn');
     els.prioritiesList = document.getElementById('priorities-list');
     els.categorySection = document.getElementById('category-section');
@@ -276,17 +277,19 @@
     var r = state.result;
     var sets = affectedSets(r.findings);
     var subject = 'Catalogue audit follow-up';
+    var critWord = sets.critical.size === 1 ? 'critical issue' : 'critical issues';
     var body = 'Hi Sandro,\n\n' +
-      'I just ran my catalogue through your health checker (' + sets.critical.size + ' critical issue(s) out of ' + r.totalProducts + ' products) ' +
+      'I just ran my catalogue through your health checker (' + sets.critical.size + ' ' + critWord + ' out of ' + r.totalProducts + ' products) ' +
       'and I\'d like to talk about what to prioritise.\n\n';
     els.ctaLink.href = 'mailto:' + CTA_EMAIL + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
   }
 
-  function affectedSets(findings) {
-    var sets = { critical: new Set(), high: new Set(), medium: new Set() };
-    findings.forEach(function (f) { sets[f.severity].add(f.rowIndex); });
-    return sets;
-  }
+  // affectedSets() / computeHealthScore() live in checks.js (CC), shared
+  // verbatim with the Node test suite, so the score and the tiles can never
+  // drift apart from what a test asserts.
+  var affectedSets = CC.affectedSets;
+
+  var SEVERITY_LABEL = { critical: 'Critical', high: 'High', medium: 'Medium', low: 'Low' };
 
   function renderSummary() {
     var r = state.result;
@@ -298,52 +301,62 @@
       ' products (' + criticalPct + '%) have at least one critical issue.';
 
     var cards = [
-      { label: 'Products analysed', value: total.toLocaleString(), cls: '' },
-      { label: 'Critical issues', value: sets.critical.size.toLocaleString(), cls: 'critical' },
-      { label: 'High issues', value: sets.high.size.toLocaleString(), cls: 'high' },
-      { label: 'Medium issues', value: sets.medium.size.toLocaleString(), cls: 'medium' }
+      { label: 'Products analysed', value: total.toLocaleString(), cls: '' }
     ];
+    CC.SEVERITY_ORDER.forEach(function (sev) {
+      cards.push({
+        label: 'Products with ' + SEVERITY_LABEL[sev].toLowerCase() + ' issues',
+        value: sets[sev].size.toLocaleString(),
+        meta: r.checkCounts ? sumIssuesForSeverity(r.findings, sev).toLocaleString() + ' issue' + (sumIssuesForSeverity(r.findings, sev) === 1 ? '' : 's') + ' found' : '',
+        cls: sev
+      });
+    });
 
     els.summaryCards.innerHTML = cards.map(function (c) {
       return '<div class="summary-card' + (c.cls ? ' summary-card--' + c.cls : '') + '">' +
         '<div class="summary-card__value">' + c.value + '</div>' +
-        '<div class="summary-card__label">' + c.label + '</div></div>';
+        '<div class="summary-card__label">' + c.label + '</div>' +
+        (c.meta ? '<div class="summary-card__meta">' + c.meta + '</div>' : '') +
+        '</div>';
     }).join('');
   }
 
-  // Weighted by how much of the catalogue each severity touches, not raw
-  // finding counts — a catalogue where every product has one medium issue
-  // is healthier than one where a third of products have a critical issue.
-  function computeHealthScore(sets, total) {
-    if (!total) return { score: 100, band: 'good' };
-    var criticalFrac = sets.critical.size / total;
-    var highFrac = sets.high.size / total;
-    var mediumFrac = sets.medium.size / total;
-    var penalty = Math.min(100, (criticalFrac * 60) + (highFrac * 30) + (mediumFrac * 15));
-    var score = Math.round(100 - penalty);
-    var band = score >= 80 ? 'good' : score >= 50 ? 'caution' : 'poor';
-    return { score: score, band: band };
+  function sumIssuesForSeverity(findings, severity) {
+    var n = 0;
+    findings.forEach(function (f) { if (f.severity === severity) n++; });
+    return n;
   }
 
   function renderScore() {
     var r = state.result;
     var sets = affectedSets(r.findings);
-    var result = computeHealthScore(sets, r.totalProducts);
-    var labels = { good: 'Healthy catalogue', caution: 'Needs attention', poor: 'Urgent attention needed' };
+    var result = CC.computeHealthScore(sets, r.totalProducts);
+    var labels = { good: 'Healthy', caution: 'Needs attention', poor: 'Critical' };
+    var w = CC.SCORE_WEIGHTS;
 
     els.scoreValue.textContent = result.score;
     els.scoreLabel.textContent = labels[result.band];
     els.scoreCard.className = 'score-card score-card--' + result.band;
+    if (els.scoreFootnote) {
+      els.scoreFootnote.textContent = 'Score = 100 − (' +
+        '% products critical × ' + w.critical + ' + % high × ' + w.high +
+        ' + % medium × ' + w.medium + ' + % low × ' + w.low +
+        '). 80+ Healthy · 50–79 Needs attention · under 50 Critical. Same file, same score, every time.';
+    }
   }
 
   function renderPriorities() {
     var r = state.result;
-    var weight = { critical: 3, high: 2, medium: 1 };
+    var productCounts = r.checkProductCounts || r.checkCounts;
     var ids = Object.keys(r.checkCounts).filter(function (id) { return r.checkCounts[id] > 0; });
+    // Severity first — a low-severity check can never outrank a critical
+    // one just because it affects more products. Ties within the same
+    // severity are broken by how many products it affects.
     ids.sort(function (a, b) {
-      var scoreA = weight[CC.CHECKS[a].severity] * r.checkCounts[a];
-      var scoreB = weight[CC.CHECKS[b].severity] * r.checkCounts[b];
-      return scoreB - scoreA;
+      var ra = CC.SEVERITY_ORDER.indexOf(CC.CHECKS[a].severity);
+      var rb = CC.SEVERITY_ORDER.indexOf(CC.CHECKS[b].severity);
+      if (ra !== rb) return ra - rb;
+      return productCounts[b] - productCounts[a];
     });
     var top = ids.slice(0, 5);
 
@@ -355,11 +368,11 @@
 
     els.prioritiesList.innerHTML = top.map(function (id) {
       var check = CC.CHECKS[id];
-      var count = r.checkCounts[id];
+      var count = productCounts[id];
       return '<li class="priorities-list__item" data-check-id="' + id + '">' +
         '<span class="severity-tag severity-tag--' + check.severity + '">' + check.severity + '</span>' +
         '<span class="priorities-list__title">' + escapeHtml(check.title) + '</span>' +
-        '<span class="priorities-list__count">' + count.toLocaleString() + '</span>' +
+        '<span class="priorities-list__count">' + count.toLocaleString() + ' product' + (count === 1 ? '' : 's') + '</span>' +
         '</li>';
     }).join('');
 
@@ -386,12 +399,12 @@
     }
 
     var affectedByCategory = {};
-    var seenRows = {};
+    var seenProducts = {};
     r.findings.forEach(function (f) {
       if (!f.category) return;
-      var key = f.category + '::' + f.rowIndex;
-      if (seenRows[key]) return;
-      seenRows[key] = true;
+      var key = f.category + '::' + f.productKey;
+      if (seenProducts[key]) return;
+      seenProducts[key] = true;
       affectedByCategory[f.category] = (affectedByCategory[f.category] || 0) + 1;
     });
 
@@ -433,11 +446,12 @@
 
   function renderBreakdown() {
     var r = state.result;
+    var productCounts = r.checkProductCounts || r.checkCounts;
     var ids = Object.keys(r.checkCounts).filter(function (id) { return r.checkCounts[id] > 0; });
-    var order = { critical: 0, high: 1, medium: 2 };
     ids.sort(function (a, b) {
-      var sa = CC.CHECKS[a].severity, sb = CC.CHECKS[b].severity;
-      if (order[sa] !== order[sb]) return order[sa] - order[sb];
+      var ra = CC.SEVERITY_ORDER.indexOf(CC.CHECKS[a].severity);
+      var rb = CC.SEVERITY_ORDER.indexOf(CC.CHECKS[b].severity);
+      if (ra !== rb) return ra - rb;
       return r.checkCounts[b] - r.checkCounts[a];
     });
 
@@ -455,18 +469,24 @@
     els.breakdownList.innerHTML = ids.map(function (id) {
       var check = CC.CHECKS[id];
       var count = r.checkCounts[id];
+      var products = productCounts[id];
       var groupCount = groupCountByCheck[id];
-      var extra = groupCount ? ' across ' + groupCount + ' group(s)' : '';
+      var extra = groupCount ? ' across ' + groupCount + ' group' + (groupCount === 1 ? '' : 's') : '';
+      var countLabel = count.toLocaleString() + ' issue' + (count === 1 ? '' : 's') +
+        ' · ' + products.toLocaleString() + ' product' + (products === 1 ? '' : 's') + extra;
       var skuList = affectedSkusForCheck(id);
+      // Full explain text shown directly (wrapped, not truncated) — the
+      // collapsed summary line used to hard-cut this at 90 characters,
+      // which on several checks sliced the sentence mid-word.
       return '<details class="breakdown-item" data-severity="' + check.severity + '">' +
         '<summary>' +
         '<span class="breakdown-item__badge">' + check.severity + '</span>' +
         '<span class="breakdown-item__title">' + escapeHtml(check.title) + '</span>' +
-        '<span class="breakdown-item__count">' + count.toLocaleString() + extra + '</span>' +
-        '<span class="breakdown-item__why">' + escapeHtml(truncate(check.explain, 90)) + '</span>' +
+        '<span class="breakdown-item__count">' + countLabel + '</span>' +
+        '<span class="breakdown-item__why">' + escapeHtml(check.explain) + '</span>' +
         '</summary>' +
         '<div class="breakdown-item__body">' +
-        '<p>' + escapeHtml(check.explain) + '</p>' +
+        (check.fix ? '<p><strong>How to fix:</strong> ' + escapeHtml(check.fix) + '</p>' : '') +
         '<p class="breakdown-item__skus">' + escapeHtml(skuList) + '</p>' +
         '</div>' +
         '</details>';
@@ -527,7 +547,7 @@
     });
   }
 
-  var SEVERITY_ORDER = { critical: 0, high: 1, medium: 2 };
+  var SEVERITY_ORDER = { critical: 0, high: 1, medium: 2, low: 3 };
 
   function getFilteredFindings() {
     var f = state.filters;
@@ -583,7 +603,7 @@
     return shown.join(', ') + suffix;
   }
 
-  var SEVERITY_HEADER_LABEL = { critical: 'Critical', high: 'High', medium: 'Medium' };
+  var SEVERITY_HEADER_LABEL = { critical: 'Critical', high: 'High', medium: 'Medium', low: 'Low' };
 
   function renderTable(options) {
     var forceAll = options && options.forceAll;

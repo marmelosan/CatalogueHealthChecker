@@ -9,7 +9,11 @@
   'use strict';
 
   function wordCount(text) {
-    var t = String(text || '').trim();
+    // Strip HTML tags first so "<p>Great</p><p>Really great</p>" counts as
+    // 3 words, not 2 — without this, a tag with no surrounding whitespace
+    // silently glues onto the word next to it and the word after a closing
+    // tag gets lost the same way.
+    var t = String(text || '').replace(/<[^>]+>/g, ' ').trim();
     if (!t) return 0;
     return t.split(/\s+/).length;
   }
@@ -117,7 +121,29 @@
       buckets[key].push(r);
     });
     var bucketList = Object.keys(buckets).map(function (k) { return buckets[k]; }).filter(function (b) { return b.length > 1; });
-    var totalPairs = bucketList.reduce(function (sum, b) { return sum + (b.length * (b.length - 1)) / 2; }, 0);
+
+    // A catalogue where thousands of products share the same boilerplate
+    // opening (templated or AI-generated descriptions, only a number or one
+    // word different) collapses almost entirely into ONE bucket here, since
+    // the key is only length-band + opening 3 words. Comparing every pair in
+    // a bucket that size is O(n^2) — ~200M comparisons at 20,000 rows, which
+    // takes minutes even chunked. Past BUCKET_EXHAUSTIVE_LIMIT members, fall
+    // back to comparing each item only against the small number of distinct
+    // representative descriptions seen so far in that bucket (O(n * distinct
+    // templates) instead of O(n^2)) — real catalogues, however large, only
+    // ever have a handful of genuinely distinct boilerplate templates, so
+    // this still finds every practical duplicate group. The trade-off: it
+    // can in theory miss a transitive link between two items that are each
+    // similar enough to a different representative but not to one another —
+    // an accepted cost for turning a multi-minute hang into a sub-second
+    // scan. Ordinary catalogues never hit this path (a bucket this size only
+    // happens with mass-reused boilerplate), so normal exhaustive comparison
+    // is unchanged below this limit.
+    var BUCKET_EXHAUSTIVE_LIMIT = 400;
+
+    var totalPairs = bucketList.reduce(function (sum, b) {
+      return sum + (b.length > BUCKET_EXHAUSTIVE_LIMIT ? b.length : (b.length * (b.length - 1)) / 2);
+    }, 0);
 
     var shingleCache = {};
     function shinglesFor(r) {
@@ -126,6 +152,7 @@
     }
 
     var bi = 0, i = 0, j = 0;
+    var reps = []; // representative items seen so far in the current oversized bucket
     var pairsDone = 0;
     var OPS_BUDGET = 150000;
 
@@ -157,6 +184,47 @@
       var ops = 0;
       while (bi < bucketList.length) {
         var bucket = bucketList[bi];
+
+        if (bucket.length > BUCKET_EXHAUSTIVE_LIMIT) {
+          while (i < bucket.length) {
+            var item = bucket[i];
+            var matched = false;
+            while (j < reps.length) {
+              var rep = reps[j];
+              var simR = diceCoefficient(shinglesFor(item), shinglesFor(rep));
+              ops++;
+              pairsDone++;
+              if (simR >= threshold) {
+                uf.union(item.index, rep.index);
+                var pctR = Math.round(simR * 100);
+                if (!bestMatch[item.index] || pctR > bestMatch[item.index]) bestMatch[item.index] = pctR;
+                if (!bestMatch[rep.index] || pctR > bestMatch[rep.index]) bestMatch[rep.index] = pctR;
+                matched = true;
+                break;
+              }
+              j++;
+              if (ops >= OPS_BUDGET) {
+                onProgress(totalPairs ? pairsDone / totalPairs : 1);
+                setTimeout(step, 0);
+                return;
+              }
+            }
+            if (!matched) reps.push(item);
+            i++;
+            j = 0;
+            if (ops >= OPS_BUDGET) {
+              onProgress(totalPairs ? pairsDone / totalPairs : 1);
+              setTimeout(step, 0);
+              return;
+            }
+          }
+          bi++;
+          i = 0;
+          j = 0;
+          reps = [];
+          continue;
+        }
+
         if (i === 0 && j === 0) j = 1;
         while (i < bucket.length) {
           while (j < bucket.length) {
@@ -183,6 +251,7 @@
         bi++;
         i = 0;
         j = 0;
+        reps = [];
       }
       onProgress(1);
       finish();

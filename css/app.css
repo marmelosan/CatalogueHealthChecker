@@ -16,6 +16,8 @@
   --high-bg: #fcf1e1;
   --medium: #33528f;
   --medium-bg: #eaeffa;
+  --low: #5b6472;
+  --low-bg: #eef0f3;
   --good: #1b7a4d;
   --good-bg: #e7f5ee;
 
@@ -217,6 +219,7 @@ a { color: var(--accent-dark); }
 .score-card--caution .score-card__value { color: var(--high); }
 .score-card--poor { border-top: 4px solid var(--critical); }
 .score-card--poor .score-card__value { color: var(--critical); }
+.score-footnote { font-size: 12px; color: var(--text-muted); margin: 10px 0 0; }
 
 .report-summary__headline {
   font-size: 17px;
@@ -228,7 +231,7 @@ a { color: var(--accent-dark); }
   padding: 16px 20px;
   margin-bottom: 0;
 }
-.report-summary__cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 8px; }
+.report-summary__cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px; margin-bottom: 8px; }
 .summary-card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -237,9 +240,11 @@ a { color: var(--accent-dark); }
 }
 .summary-card__value { font-size: 26px; font-weight: 600; color: var(--navy); }
 .summary-card__label { font-size: 13px; color: var(--text-muted); margin-top: 2px; }
+.summary-card__meta { font-size: 12px; color: var(--text-muted); margin-top: 6px; }
 .summary-card--critical .summary-card__value { color: var(--critical); }
 .summary-card--high .summary-card__value { color: var(--high); }
 .summary-card--medium .summary-card__value { color: var(--medium); }
+.summary-card--low .summary-card__value { color: var(--low); }
 
 .report-section { margin-top: 40px; }
 .report-section__header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
@@ -311,12 +316,15 @@ a { color: var(--accent-dark); }
 .breakdown-item[data-severity="critical"] { border-left-color: var(--critical); }
 .breakdown-item[data-severity="high"] { border-left-color: var(--high); }
 .breakdown-item[data-severity="medium"] { border-left-color: var(--medium); }
+.breakdown-item[data-severity="low"] { border-left-color: var(--low); }
 .breakdown-item summary {
   list-style: none;
   cursor: pointer;
   padding: 14px 20px;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  row-gap: 6px;
   gap: 14px;
 }
 .breakdown-item summary::-webkit-details-marker { display: none; }
@@ -342,7 +350,8 @@ a { color: var(--accent-dark); }
 .breakdown-item[data-severity="critical"] .breakdown-item__badge { background: var(--critical-bg); color: var(--critical); }
 .breakdown-item[data-severity="high"] .breakdown-item__badge { background: var(--high-bg); color: var(--high); }
 .breakdown-item[data-severity="medium"] .breakdown-item__badge { background: var(--medium-bg); color: var(--medium); }
-.breakdown-item__why { color: var(--text-muted); font-size: 14px; flex: 1; }
+.breakdown-item[data-severity="low"] .breakdown-item__badge { background: var(--low-bg); color: var(--low); }
+.breakdown-item__why { color: var(--text-muted); font-size: 14px; flex-basis: 100%; }
 .breakdown-item__body { padding: 0 20px 16px; font-size: 14px; color: var(--text-muted); }
 .breakdown-item__body p { margin: 0 0 8px; }
 .breakdown-item__skus { font-size: 13px; color: var(--text); background: var(--bg); border-radius: 6px; padding: 8px 10px; }
@@ -396,6 +405,7 @@ a { color: var(--accent-dark); }
 .severity-tag--critical { background: var(--critical-bg); color: var(--critical); }
 .severity-tag--high { background: var(--high-bg); color: var(--high); }
 .severity-tag--medium { background: var(--medium-bg); color: var(--medium); }
+.severity-tag--low { background: var(--low-bg); color: var(--low); }
 
 .table-pagination { display: flex; align-items: center; justify-content: center; gap: 16px; margin-top: 14px; font-size: 13px; color: var(--text-muted); }
 .table-pagination button {
@@ -419,8 +429,7 @@ a { color: var(--accent-dark); }
 
   .site-header__inner { flex-direction: column; align-items: flex-start; gap: 2px; }
 
-  .breakdown-item summary { flex-wrap: wrap; row-gap: 6px; }
-  .breakdown-item__why { flex-basis: 100%; margin-left: 26px; }
+  .breakdown-item__why { margin-left: 26px; }
 
   .table-filters { flex-direction: column; align-items: stretch; }
   .table-filters__search { min-width: 0; }

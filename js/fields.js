@@ -5,10 +5,19 @@
 
   var FIELDS = [
     {
+      key: 'handle',
+      label: 'Handle',
+      hint: 'Shopify-style product handle shared by every row (variant or extra image) of the same product. Leave unmapped if your export has no such column.',
+      aliases: ['handle', 'url handle', 'slug']
+    },
+    {
       key: 'sku',
       label: 'SKU',
-      hint: 'Unique product identifier',
-      aliases: ['sku', 'variant sku', 'reference', 'ref', 'product id', 'id', 'item number']
+      hint: 'Unique product/variant identifier',
+      // Deliberately NOT a bare "id" or "product id" — those usually name a
+      // row/product ID rather than a SKU, and now have their own field
+      // (productId) so they can be used for grouping instead.
+      aliases: ['sku', 'variant sku', 'reference', 'ref', 'item number']
     },
     {
       key: 'title',
@@ -41,6 +50,12 @@
       aliases: ['image src', 'image url', 'image', 'images', 'main image', 'featured image']
     },
     {
+      key: 'imageAlt',
+      label: 'Image alt text',
+      hint: 'Accessibility/SEO text describing the image. Leave unmapped if your export has none.',
+      aliases: ['image alt text', 'alt text', 'image alt', 'image description']
+    },
+    {
       key: 'category',
       label: 'Category',
       hint: 'Product category / type',
@@ -57,6 +72,24 @@
       label: 'Status',
       hint: 'Whether the product is active/published',
       aliases: ['status', 'published', 'active', 'visibility', 'state']
+    },
+    {
+      key: 'barcode',
+      label: 'Barcode / GTIN',
+      hint: 'EAN/UPC/ISBN barcode. Leave unmapped if your catalogue has none.',
+      aliases: ['barcode', 'variant barcode', 'gtin', 'ean', 'upc', 'isbn']
+    },
+    {
+      key: 'wooParent',
+      label: 'Parent (WooCommerce variations)',
+      hint: 'On a WooCommerce variations export, the column holding the parent product\'s own SKU on each variation row (blank on the parent/simple-product row). Used only to group variation rows with their parent — leave unmapped otherwise.',
+      aliases: ['parent sku', 'parent id', 'parent', 'variation of']
+    },
+    {
+      key: 'productId',
+      label: 'Product ID (PrestaShop combinations)',
+      hint: 'On a PrestaShop export, the ID shared by a base product and its combinations. Used only to group combination rows together — leave unmapped otherwise.',
+      aliases: ['product id', 'id produit', 'id_product', 'prestashop id']
     }
   ];
 
